@@ -22,6 +22,7 @@ button,.btn{font:inherit;font-weight:700;min-height:54px;padding:10px 14px;borde
 .row{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}
 .tabs{gap:4px}.tabs button{padding:8px 0;font-size:13px;min-width:0}
 select{font:inherit;width:100%;min-height:52px;padding:8px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
+.cuatro{gap:4px}.cuatro button{font-size:15px;padding:6px 0;min-width:0}
 .item{display:flex;gap:8px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:8px 0}.item button{font-size:15px;min-height:44px}
 label{display:block;margin:10px 0 4px;font-weight:600}
 input{font:inherit;width:100%;min-height:52px;padding:8px 12px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
@@ -44,7 +45,7 @@ a.btn{text-decoration:none;display:block}
 </style>
 </head>
 <body>
-<header><h1>🍠 Pesaje de Camote</h1><div class="mut">Versión 6</div></header>
+<header><h1>🍠 Pesaje de Camote</h1><div class="mut">Versión 8</div></header>
 <main id="app"></main>
 <script>
 const KEY='camote-v1';
@@ -54,6 +55,7 @@ const save=()=>{const x=db.dias.find(d=>d.id===ui.id);if(x&&JSON.stringify(x)!==
 const YUNTA={id:1,nombre:'Yunta',sexo:'y'};
 const tarifa=x=>db.tarifas[x];
 function preparar(){
+ db.dias.forEach(completar);
  db.trab=db.trab||[];db.mov=db.mov||[];db.tarifas=db.tarifas||{m:75,h:100,y:150};
  let sig=Date.now();
  for(const d of db.dias){
@@ -68,9 +70,19 @@ function preparar(){
   delete d.jornales;
  }
 }
-preparar();
 let ui={id:null,tab:'datos',tipo:'p',edit:null,borrar:false,msg:''};
-const NOM={p:'Primera',t:'Tercera',ch:'Chancho'},T=['p','t','ch'];
+const CORTO={p:'Primera',t:'Tercera',ch:'Chancho',co:'Coco'},BASE=['p','t','ch','co'];
+const VARS=[{pre:'',nom:'Chiclayano'},{pre:'a',nom:'Amarillo'}],T=VARS.flatMap(v=>BASE.map(k=>v.pre+k));
+const esCh=k=>/(ch|co)$/.test(k),base=k=>k.replace(/^a/,''),vari=k=>VARS[k.startsWith('a')?1:0];
+const NOM=Object.fromEntries(T.map(k=>[k,CORTO[base(k)]+' '+vari(k).nom.toLowerCase()]));
+const keysDe=v=>BASE.map(k=>v.pre+k);
+const nLav=(d,k)=>esCh(k)?d.lav[k]:d.lav[k].length;
+const kgLav=(d,ks=T)=>sum(ks.filter(k=>!esCh(k)).map(k=>sum(d.lav[k])));
+const scLav=(d,ks=T)=>sum(ks.map(k=>nLav(d,k)));
+const completar=d=>{for(const k of T){d.campo[k]=d.campo[k]||[];d.lav[k]=d.lav[k]||(esCh(k)?0:[])}return d};
+const visibles=(d,ks)=>ks.filter(k=>base(k)!=='co'||d.campo[k].length||nLav(d,k));
+const conDatos=d=>{const a=VARS.filter(v=>keysDe(v).some(k=>d.campo[k].length||nLav(d,k)));return a.length?a:VARS};
+preparar();
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const num=v=>{const n=parseFloat(String(v??'').replace(',','.'));return isFinite(n)&&n>=0?n:null};
 const sum=a=>a.reduce((x,y)=>x+y,0);
@@ -83,7 +95,7 @@ const ahora=()=>{const d=new Date();return{fecha:`${d.getFullYear()}-${pad(d.get
 const fechaTxt=s=>{const d=new Date(s+'T12:00');return isNaN(d)?s:d.toLocaleDateString('es-PE',{weekday:'long',day:'numeric',month:'long',year:'numeric'})};
 
 function nueva(){
- const d={id:Date.now(),lugar:'',zona:'santa',...ahora(),lf:'',lh:'',tar:{...db.tar},pr:{},campo:{p:[],t:[],ch:[]},lav:{p:[],t:[],ch:0}};
+ const d={id:Date.now(),lugar:'',zona:'santa',...ahora(),lf:'',lh:'',tar:{...db.tar},pr:{},campo:{},lav:{}};completar(d);
  db.dias.unshift(d);save();ui={id:d.id,tab:'datos',tipo:'p',edit:null,buf:'',msg:''};ui.antes=JSON.stringify(d);render();
 }
 
@@ -97,10 +109,10 @@ function calc(d){
  const r={falta:[],compra:0,venta:0,filas:{}};
  for(const k of T){
   const kc=sum(d.campo[k]),nc=d.campo[k].length;
-  const nl=k==='ch'?d.lav.ch:d.lav[k].length,kl=k==='ch'?null:sum(d.lav[k]);
-  const pc=num(d.pr['c'+k]),pv=num(d.pr['v'+k]),sv=suelto(d,k),total=k==='ch'?nl:kl;
-  if(sv.n>nl||(k!=='ch'&&sv.kg>kl+0.001))r.falta.push('revisar sacos sueltos de '+NOM[k]);
-  const q=Math.max(0,total-(k==='ch'?sv.n:sv.kg));
+  const nl=nLav(d,k),kl=esCh(k)?null:sum(d.lav[k]);
+  const pc=num(d.pr['c'+k]),pv=num(d.pr['v'+k]),sv=suelto(d,k),total=esCh(k)?nl:kl;
+  if(sv.n>nl||(!esCh(k)&&sv.kg>kl+0.001))r.falta.push('revisar sacos sueltos de '+NOM[k]);
+  const q=Math.max(0,total-(esCh(k)?sv.n:sv.kg));
   if(kc){pc===null?r.falta.push('compra de '+NOM[k]):r.compra+=kc*pc}
   if(q){pv===null?r.falta.push('venta de '+NOM[k]):r.venta+=q*pv}
   r.filas[k]={nc,kc,nl,kl};
@@ -116,19 +128,20 @@ function calc(d){
  return r;
 }
 
+const linea=(d,k)=>sacos(nLav(d,k))+(esCh(k)?' (sin pesar)':', '+f(sum(d.lav[k]))+' kg');
 function mensaje(d){
- const lk=sum(d.lav.p)+sum(d.lav.t);
+ const partes=conDatos(d).map(v=>`*${v.nom.toUpperCase()}*
+${visibles(d,keysDe(v)).map(k=>CORTO[base(k)]+': '+linea(d,k)).join('\n')}
+Subtotal: ${sacos(scLav(d,keysDe(v)))}, ${f(kgLav(d,keysDe(v)))} kg`).join('\n\n');
  return `*CAMOTE LAVADO*
 Fecha: ${fechaTxt(d.lf||d.fecha)}
 Hora: ${d.lh||d.hora}
 Lugar: ${d.lugar||'(sin lugar)'}
 
-Primera: ${sacos(d.lav.p.length)}, ${f(sum(d.lav.p))} kg
-Tercera: ${sacos(d.lav.t.length)}, ${f(sum(d.lav.t))} kg
-Chancho: ${sacos(d.lav.ch)} (sin pesar)
+${partes}
 
-Total pesado: ${f(lk)} kg
-Total sacos: ${d.lav.p.length+d.lav.t.length+d.lav.ch}`;
+Total pesado: ${f(kgLav(d))} kg
+Total sacos: ${scLav(d)}`;
 }
 
 const inp=(id,label,val,type='text',extra='')=>`<label for="${id}">${label}</label><input id="${id}" data-k="${id}" type="${type}" value="${esc(val)}" ${extra}>`;
@@ -143,7 +156,7 @@ function lista(){
  if(!ds.length)return '<p class="mut">No hay jornadas con esa búsqueda.</p>';
  let tc=0,tv=0,tk=0,incompletas=0;
  const filas=ds.map(d=>{
-  const r=calc(d),hc=r.kg>0,hv=d.lav.p.length+d.lav.t.length+d.lav.ch>0;
+  const r=calc(d),hc=r.kg>0,hv=scLav(d)>0;
   const pc=!hc||r.falta.some(x=>x.startsWith('compra')),pv=!hv||r.falta.some(x=>x.startsWith('venta'));
   tk+=r.kg;if(!pc)tc+=r.compra;if(!pv)tv+=r.venta+r.sueltos;if(pc||pv)incompletas++;
   return `<button class="w" data-a="abrir" data-v="${d.id}">${esc(d.lugar||'Sin lugar')}<div class="mut">${esc(fechaTxt(d.fecha))} · ${f(r.kg/1000,3)} t</div><div>Compra: ${pc?'pendiente':soles(r.compra)}<br>Venta: ${pv?'pendiente':soles(r.venta+r.sueltos)}</div></button>`;
@@ -172,16 +185,17 @@ function datos(d){
  ${['santa','fuera'].map(z=>`<button class="${d.zona===z?'p':''}" data-a="zona" data-v="${z}">${z==='santa'?'En Santa':'Fuera de Santa'}</button>`).join('')}</div>
  ${money('tar','Transporte del campo al lavadero: precio por tonelada',d.tar[d.zona])}</div>
  <div class="card"><h2>Precios de hoy</h2><p class="mut">Puedes llenarlos después.</p>
- <h2>Compra al dueño (por kilo)</h2>${T.map(k=>money('c'+k,NOM[k],d.pr['c'+k])).join('')}
- <h2 style="margin-top:16px">Venta después de lavar</h2>${money('vp','Primera (por kilo)',d.pr.vp)}${money('vt','Tercera (por kilo)',d.pr.vt)}${money('vch','Chancho (por saco)',d.pr.vch)}</div>
+ ${VARS.map(v=>`<h2 style="margin-top:16px;color:var(--pri)">${v.nom}</h2><b>Compra al dueño (por kilo)</b>${BASE.map(k=>money('c'+v.pre+k,CORTO[k],d.pr['c'+v.pre+k])).join('')}
+ <p style="margin:14px 0 0"><b>Venta después de lavar</b></p>${BASE.map(k=>money('v'+v.pre+k,CORTO[k]+(esCh(k)?' (por saco)':' (por kilo)'),d.pr['v'+v.pre+k])).join('')}`).join('')}
+ <button class="w" data-a="cambiarv">⇄ Intercambiar Chiclayano y Amarillo</button><p class="mut">Úsalo si anotaste esta jornada en la variedad equivocada.</p></div>
  <button class="p w" data-a="tab" data-v="campo">Ir a pesar en campo →</button>`;
 }
 
 function pesar(d,fase){
- const F=fase==='campo'?d.campo:d.lav,k=ui.tipo,cuenta=fase==='lav'&&k==='ch';
- const n=x=>fase==='lav'&&x==='ch'?d.lav.ch:F[x].length;
- let h=`<div class="row">${T.map(x=>`<button class="${x===k?'p':''}" data-a="tipo" data-v="${x}">${NOM[x]}<br>${sacos(n(x))}</button>`).join('')}</div><div class="card" style="margin-top:10px">`;
- if(cuenta)return h+`<h2>Chancho lavado: solo se cuenta</h2><div class="big" style="text-align:center;font-size:64px">${d.lav.ch}</div>
+ const F=fase==='campo'?d.campo:d.lav,k=ui.tipo,cuenta=fase==='lav'&&esCh(k),v=vari(k);
+ const n=x=>fase==='lav'?nLav(d,x):F[x].length;
+ let h=`<div class="row" style="margin-bottom:8px">${VARS.map(w=>`<button class="${w===v?'p':''}" data-a="tipo" data-v="${w.pre+base(k)}" aria-pressed="${w===v}">${w.nom}</button>`).join('')}</div><div class="row cuatro">${keysDe(v).map(x=>`<button class="${x===k?'p':''}" data-a="tipo" data-v="${x}">${CORTO[base(x)]}<br>${sacos(n(x))}</button>`).join('')}</div><div class="card" style="margin-top:10px">`;
+ if(cuenta)return h+`<h2>${NOM[k]} lavado: solo se cuenta</h2><div class="big" style="text-align:center;font-size:64px">${d.lav[k]}</div>
   <button class="p w" style="min-height:90px;font-size:26px" data-a="mas">＋ 1 saco</button><button class="w" data-a="menos">− Quitar 1</button></div>`;
  const a=F[k];
  const ult=a.length?a[a.length-1]:null;
@@ -197,22 +211,21 @@ function pesar(d,fase){
 }
 
 function hoja(d){
- const c=document.createElement('canvas');c.width=1080;c.height=1350;
- const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,1080,1350);
+ const vs=conDatos(d),c=document.createElement('canvas');c.width=1080;c.height=580+vs.reduce((n,v)=>n+200+visibles(d,keysDe(v)).length*80,0);
+ const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,1080,c.height);
  g.fillStyle='#8f3d0a';g.fillRect(0,0,1080,170);
  const t=(x,y,px,col='#111',w=700)=>{g.fillStyle=col;g.font=`${w} ${px}px system-ui,sans-serif`;g.fillText(x,60,y,960)};
  t('CAMOTE LAVADO',112,76,'#fff',800);
  t(fechaTxt(d.lf||d.fecha),250,46);t('Hora: '+(d.lh||d.hora),320,46);t('Lugar: '+(d.lugar||'(sin lugar)'),390,46);
- let y=510;
- for(const k of T){
-  const n=k==='ch'?d.lav.ch:d.lav[k].length;
-  t(NOM[k],y,66,'#8f3d0a',800);
-  t(sacos(n)+(k==='ch'?' (sin pesar)':'  ·  '+f(sum(d.lav[k]))+' kg'),y+80,60);
-  y+=220;
+ let y=490;
+ for(const v of vs){
+  t(v.nom.toUpperCase(),y,64,'#8f3d0a',800);y+=90;
+  for(const k of visibles(d,keysDe(v))){t(CORTO[base(k)]+': '+linea(d,k),y,54);y+=80}
+  t('Subtotal: '+sacos(scLav(d,keysDe(v)))+', '+f(kgLav(d,keysDe(v)))+' kg',y,50,'#555');y+=100;
  }
- g.fillStyle='#111';g.fillRect(60,y-60,960,5);
- t('Total pesado: '+f(sum(d.lav.p)+sum(d.lav.t))+' kg',y+30,60,'#111',800);
- t('Total sacos: '+(d.lav.p.length+d.lav.t.length+d.lav.ch),y+110,60,'#111',800);
+ g.fillStyle='#111';g.fillRect(60,y-30,960,5);
+ t('Total pesado: '+f(kgLav(d))+' kg',y+50,60,'#111',800);
+ t('Total sacos: '+scLav(d),y+130,60,'#111',800);
  return c;
 }
 
@@ -222,10 +235,10 @@ const borrarBtn=(l,id)=>`<button class="bad" data-a="del" data-v="${l}:${id}">${
 
 function ventaSuelta(d){
  return `<div class="card" style="margin-top:12px"><h2>Venta suelta (ya cobrada)</h2><p class="mut">Sacos que ya pesaste o contaste en el lavado. Se descuentan de la venta general.</p>
- <label for="st">Tipo</label><select id="st">${T.map(k=>`<option value="${k}"${ui.tipo===k?' selected':''}>${NOM[k]}</option>`).join('')}</select>
- ${campo('sn','Número de sacos','inputmode="numeric"')}${campo('sk','Kilos (no se usa en Chancho)',dec+' placeholder="Vacío = peso promedio"')}${campo('sm','Monto total cobrado (S/)',dec)}${campo('sq','Quién compró')}
+ <label for="st">Variedad y tipo</label><select id="st">${T.map(k=>`<option value="${k}"${ui.tipo===k?' selected':''}>${NOM[k]}</option>`).join('')}</select>
+ ${campo('sn','Número de sacos','inputmode="numeric"')}${campo('sk','Kilos (no se usa en Chancho ni Coco)',dec+' placeholder="Vacío = peso promedio"')}${campo('sm','Monto total cobrado (S/)',dec)}${campo('sq','Quién compró')}
  <div class="bad" role="alert">${esc(ui.err||'')}</div><button class="p w" data-a="suelta">＋ Registrar venta suelta</button>
- ${L(d,'sueltos').map(x=>`<div class="item"><div><b>${sacos(x.sacos)} de ${NOM[x.tipo]}</b>${x.tipo==='ch'?'':' · '+f(x.kg)+' kg'}<div class="mut">${soles(x.monto)}${x.quien?' · '+esc(x.quien):''}</div></div>${borrarBtn('sueltos',x.id)}</div>`).join('')}</div>`;
+ ${L(d,'sueltos').map(x=>`<div class="item"><div><b>${sacos(x.sacos)} de ${NOM[x.tipo]}</b>${esCh(x.tipo)?'':' · '+f(x.kg)+' kg'}<div class="mut">${soles(x.monto)}${x.quien?' · '+esc(x.quien):''}</div></div>${borrarBtn('sueltos',x.id)}</div>`).join('')}</div>`;
 }
 
 function gastos(d){
@@ -319,12 +332,12 @@ function accionTrab(a,v){
 const val=id=>document.getElementById(id).value.trim();
 function addSuelta(d){
  const k=val('st'),n=num(val('sn')),m=num(val('sm'));
- const nl=k==='ch'?d.lav.ch:d.lav[k].length,ya=suelto(d,k),libres=nl-ya.n;
+ const nl=nLav(d,k),ya=suelto(d,k),libres=nl-ya.n;
  let kg=0,e='';
  if(!n||!Number.isInteger(n))e='Escribe cuántos sacos.';
  else if(n>libres)e=`Solo quedan ${sacos(Math.max(0,libres))} de ${NOM[k]} en el lavado.`;
  else if(m===null)e='Escribe el monto cobrado.';
- else if(k!=='ch'){
+ else if(!esCh(k)){
   const tot=sum(d.lav[k]);kg=num(val('sk'))||Math.round(tot/nl*n*10)/10;
   if(kg>tot-ya.kg+0.05)e=`Solo quedan ${f(tot-ya.kg)} kg de ${NOM[k]}.`;
   kg=Math.min(kg,tot-ya.kg);
@@ -338,10 +351,10 @@ function addGasto(d){
  (d.gastos=L(d,'gastos')).push({id:Date.now(),que:val('gq'),detalle:val('gd'),cant:num(val('gc'))||0,monto:m,quien:val('gn'),devuelto:false});save();render();
 }
 function resumen(d){
- const r=calc(d),m=mensaje(d),hayL=d.lav.p.length+d.lav.t.length+d.lav.ch>0;
+ const r=calc(d),m=mensaje(d),hayL=scLav(d)>0;
  return `<div class="card"><h2>Toneladas y sacos</h2><table><tr><th>Tipo</th><th>Campo</th><th>Lavado</th></tr>
- ${T.map(k=>{const x=r.filas[k];return `<tr><td>${NOM[k]}</td><td>${sacos(x.nc)}<br>${f(x.kc)} kg</td><td>${sacos(x.nl)}<br>${x.kl===null?'sin pesar':f(x.kl)+' kg'}</td></tr>`}).join('')}
- <tr><th>Total</th><th>${sacos(sum(T.map(k=>r.filas[k].nc)))}<br>${f(r.kg/1000,3)} t</th><th>${sacos(sum(T.map(k=>r.filas[k].nl)))}<br>${f((sum(d.lav.p)+sum(d.lav.t))/1000,3)} t</th></tr></table></div>
+ ${conDatos(d).map(v=>{const ks=keysDe(v);return `<tr><th style="color:var(--pri)">${v.nom}</th><th></th><th></th></tr>`+visibles(d,ks).map(k=>{const x=r.filas[k];return `<tr><td>${CORTO[base(k)]}</td><td>${sacos(x.nc)}<br>${f(x.kc)} kg</td><td>${sacos(x.nl)}<br>${x.kl===null?'sin pesar':f(x.kl)+' kg'}</td></tr>`}).join('')+`<tr><td><b>Subtotal</b></td><td><b>${sacos(sum(ks.map(k=>r.filas[k].nc)))}<br>${f(sum(ks.map(k=>r.filas[k].kc)))} kg</b></td><td><b>${sacos(scLav(d,ks))}<br>${f(kgLav(d,ks))} kg</b></td></tr>`}).join('')}
+ <tr><th>Total</th><th>${sacos(sum(T.map(k=>r.filas[k].nc)))}<br>${f(r.kg/1000,3)} t</th><th>${sacos(scLav(d))}<br>${f(kgLav(d)/1000,3)} t</th></tr></table></div>
  <div class="card"><h2>Cuentas del día</h2><table>
  <tr><td>Venta lavado</td><td>${soles(r.venta)}</td></tr><tr><td>Ventas sueltas (cobradas)</td><td>${soles(r.sueltos)}</td></tr><tr><td>Compra en campo</td><td>− ${soles(r.compra)}</td></tr><tr><td>Transporte</td><td>− ${soles(r.trans)}</td></tr><tr><td>Otros gastos</td><td>− ${soles(r.gastos)}</td></tr><tr><td>Jornales y yunta</td><td>− ${soles(r.jornales)}</td></tr></table>
  ${r.falta.length?`<p class="bad">Falta o revisa: ${r.falta.join(', ')}.</p>`:!hayL?'<p class="mut">La ganancia aparece cuando registres el lavado.</p>':`<p>Queda<br><span class="big ${r.neto<0?'bad':'ok'}">${soles(r.neto)}</span></p>`}</div>
@@ -371,7 +384,7 @@ function limpio(x){
   gastos:arr(x.gastos,y=>({que:s(y.que),detalle:s(y.detalle),cant:n0(y.cant),monto:n0(y.monto),quien:s(y.quien),devuelto:!!y.devuelto})),
   sueltos:arr(x.sueltos,y=>({tipo:T.includes(y.tipo)?y.tipo:'p',sacos:n0(y.sacos),kg:n0(y.kg),monto:n0(y.monto),quien:s(y.quien)})),
   jornales:arr(x.jornales,y=>({nombre:s(y.nombre),jornal:n0(y.jornal),adelanto:n0(y.adelanto),pagado:!!y.pagado})),lugar:s(x.lugar),zona:x.zona==='fuera'?'fuera':'santa',fecha:s(x.fecha),hora:s(x.hora),lf:s(x.lf),lh:s(x.lh),tar:o(x.tar),pr:o(x.pr),
-  campo:{p:ns(x.campo.p),t:ns(x.campo.t),ch:ns(x.campo.ch)},lav:{p:ns(x.lav.p),t:ns(x.lav.t),ch:Math.floor(num(x.lav.ch)||0)}};
+  campo:Object.fromEntries(T.map(k=>[k,ns(x.campo[k])])),lav:Object.fromEntries(T.map(k=>[k,esCh(k)?Math.floor(num(x.lav[k])||0):ns(x.lav[k])]))};
 }
 async function recuperar(file){
  try{
@@ -441,8 +454,14 @@ document.addEventListener('click',async e=>{
  if(a==='deshacer'){const q=(ui.tab==='campo'?d.campo:d.lav)[ui.tipo].pop();ui.msg=`Se quitó el saco de ${f(q,2)} kg.`}
  if(a==='cancel')ui.edit=null;
  if(a==='quitar'){(ui.tab==='campo'?d.campo:d.lav)[ui.tipo].splice(ui.edit,1);ui.edit=null}
- if(a==='mas'){d.lav.ch++;marcaLav(d)}
- if(a==='menos')d.lav.ch=Math.max(0,d.lav.ch-1);
+ if(a==='mas'){d.lav[ui.tipo]++;marcaLav(d)}
+ if(a==='menos')d.lav[ui.tipo]=Math.max(0,d.lav[ui.tipo]-1);
+ if(a==='cambiarv'){
+  const otro=k=>k.startsWith('a')?k.slice(1):'a'+k;
+  for(const o of [d.campo,d.lav]){const c={...o};for(const k of T)o[k]=c[otro(k)]}
+  const p={};for(const [k,val] of Object.entries(d.pr))p[k[0]+otro(k.slice(1))]=val;d.pr=p;
+  for(const x of L(d,'sueltos'))x.tipo=otro(x.tipo);
+ }
  if(a==='borrar'){if(ui.borrar){db.dias=db.dias.filter(x=>x!==d);ui.id=null;ui.borrar=false}else ui.borrar=true}
  save();render();
  if(a==='tab'||a==='inicio'||a==='abrir')scrollTo(0,0);
@@ -455,7 +474,7 @@ document.addEventListener('input',e=>{
  const k=e.target.dataset.k,d=dia();if(!k||!d)return;
  const v=e.target.value;
  if(k==='tar'){d.tar[d.zona]=v;db.tar[d.zona]=v}
- else if(/^[cv](p|t|ch)$/.test(k))d.pr[k]=v;
+ else if(/^[cv]a?(p|t|ch|co)$/.test(k))d.pr[k]=v;
  else d[k]=v;
  save();
 });
