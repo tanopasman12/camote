@@ -45,7 +45,7 @@ a.btn{text-decoration:none;display:block}
 </style>
 </head>
 <body>
-<header><h1>🍠 Pesaje de Camote</h1><div class="mut">Versión 9</div></header>
+<header><h1>🍠 Pesaje de Camote</h1><div class="mut">Versión 10</div></header>
 <main id="app"></main>
 <script>
 const KEY='camote-v1';
@@ -105,13 +105,14 @@ const igual=(a,b)=>String(a).trim().toLowerCase()===String(b).trim().toLowerCase
 function jornadaDe(m){const a=db.dias.filter(d=>d.fecha===m.fecha);return a.find(d=>igual(d.lugar,m.lugar))||a[0]}
 const asisDe=d=>db.mov.filter(m=>m.tipo==='asis'&&jornadaDe(m)===d);
 const saldo=id=>sum(db.mov.filter(m=>m.w===id).map(m=>m.tipo==='asis'?m.monto:-m.monto));
-// Reparte lo entregado a cada trabajador (adelantos y pagos) entre sus días, del más antiguo al más nuevo
+// Lo entregado con «Pagar hoy» va a ese día; el resto cubre los días pendientes, del más antiguo al más nuevo
 function pagadoDe(m){
- let bolsa=sum(db.mov.filter(x=>x.w===m.w&&x.tipo!=='asis').map(x=>x.monto));
- for(const x of db.mov.filter(x=>x.w===m.w&&x.tipo==='asis').sort((a,b)=>(a.fecha+a.hora).localeCompare(b.fecha+b.hora))){
-  const p=Math.min(bolsa,x.monto);if(x===m)return p;bolsa-=p;
- }
- return 0;
+ const dias=db.mov.filter(x=>x.w===m.w&&x.tipo==='asis').sort((a,b)=>(a.fecha+a.hora).localeCompare(b.fecha+b.hora));
+ const ya=new Map(dias.map(x=>[x.id,0]));let libre=0;
+ const poner=(x,monto)=>{const p=Math.min(monto,x.monto-ya.get(x.id));ya.set(x.id,ya.get(x.id)+p);return monto-p};
+ for(const e of db.mov.filter(x=>x.w===m.w&&x.tipo!=='asis')){const x=dias.find(x=>x.id===e.para);libre+=x?poner(x,e.monto):e.monto}
+ for(const x of dias)libre=poner(x,libre);
+ return ya.get(m.id)||0;
 }
 function calc(d){
  const r={falta:[],compra:0,venta:0,filas:{}};
@@ -277,23 +278,28 @@ function abrirTrab(id){
  tr={fecha:d?d.fecha:hoy,lugar:d?d.lugar:(db.mov.length?db.mov[db.mov.length-1].lugar:''),sel:null,msg:'',sexo:'m'};
  ui.vista='trab';ui.id=null;render();scrollTo(0,0);
 }
-const mover=(w,tipo,monto)=>db.mov.push({id:Date.now()+Math.floor(Math.random()*1000),w,tipo,monto,fecha:tr.fecha,hora:ahora().hora,lugar:tr.lugar.trim()});
+const mover=(w,tipo,monto,para)=>db.mov.push({...(para?{para}:{}),id:Date.now()+Math.floor(Math.random()*1000),w,tipo,monto,fecha:tr.fecha,hora:ahora().hora,lugar:tr.lugar.trim()});
 const vino=id=>db.mov.find(m=>m.w===id&&m.tipo==='asis'&&m.fecha===tr.fecha);
 const diasDe=id=>db.mov.filter(m=>m.w===id&&m.tipo==='asis').length;
 
 function fila(w){
  const v=vino(w.id),q=saldo(w.id);
- return `<div class="item"><button data-a="ficha" data-v="${w.id}" style="flex:1;text-align:left">${esc(w.nombre)}<div class="mut">${diasDe(w.id)} día(s) · ${q<0?'te debe '+soles(-q):q===0&&diasDe(w.id)?'✓ pagado':'por pagar '+soles(q)}</div></button>
- <button class="${v?'p':''}" data-a="vino" data-v="${w.id}" aria-pressed="${!!v}">${v?'✓ Vino':'Marcar'}</button></div>`;
+ const falta=v?v.monto-pagadoDe(v):0,hora=v?db.mov.filter(m=>m.para===v.id).map(m=>m.hora).sort().pop():'';
+ const hoy=!v?'':falta<=0?`<b class="ok">✓ Pagado</b>${hora?' a las '+esc(hora):''}`:`Hoy ${soles(v.monto)}${falta<v.monto?' · entregado '+soles(v.monto-falta):''} · <b class="bad">falta ${soles(falta)}</b>`;
+ return `<div style="border-bottom:1px solid var(--line);padding:8px 0"><div class="item" style="border:0;padding:0"><button data-a="ficha" data-v="${w.id}" style="flex:1;text-align:left">${esc(w.nombre)}<div class="mut">${diasDe(w.id)} día(s) · ${q<0?'te debe '+soles(-q):q>0?'saldo total '+soles(q):'sin deuda'}</div></button>
+ <button class="${v?'p':''}" data-a="vino" data-v="${w.id}" aria-pressed="${!!v}">${v?'✓ Vino':'Marcar'}</button></div>
+ ${v?`<div style="margin-top:6px">${hoy}</div>`:''}
+ ${falta>0&&tr.pagar!==w.id?`<button class="w" data-a="pagarhoy" data-v="${w.id}">Pagar hoy</button>`:''}
+ ${falta>0&&tr.pagar===w.id?`<button class="p w" data-a="hoytodo" data-v="${w.id}">Todo: ${soles(falta)}</button>${campo('om','Otro monto (S/)',dec)}<div class="bad" role="alert">${esc(tr.err||'')}</div><div class="row" style="margin-top:8px"><button data-a="hoycancel">Cancelar</button><button data-a="hoyotro" data-v="${w.id}">Entregar</button></div>`:''}</div>`;
 }
 function ficha(w){
  const q=saldo(w.id),ms=db.mov.filter(m=>m.w===w.id).sort((a,b)=>(b.fecha+b.hora).localeCompare(a.fecha+a.hora));
- const n={asis:'Ganó por el día',adel:'Le entregaste (adelanto)',pago:'Le entregaste (pago)'};
+ const n={asis:'Ganó por el día',adel:'Le entregaste (adelanto)',pago:'Le entregaste'};
  return `<button data-a="volver">← Trabajadores</button>
  <div class="card" style="margin-top:10px"><h2>${esc(w.nombre)}</h2><p>${diasDe(w.id)} día(s) trabajados<br>${q<0?'Te debe':'Saldo por pagar'}<br><span class="big">${soles(Math.abs(q))}</span></p>
  <p class="mut">Se registra con fecha ${esc(tr.fecha)}, la hora actual y el lugar: ${esc(tr.lugar||'(sin lugar)')}.</p>
  ${campo('am','Monto (S/)',dec)}<div class="bad" role="alert">${esc(tr.msg)}</div>
- <div class="row" style="margin-top:8px"><button data-a="adel">Dar adelanto</button><button class="p" data-a="pago">Registrar pago</button></div>
+ <button class="p w" data-a="pago">Entregar dinero</button><p class="mut">Cubre primero los días pendientes más antiguos.</p>
  ${q>0?`<button class="w" data-a="todo">Pagar todo: ${soles(q)}</button>`:''}</div>
  <div class="card"><h2>Historial</h2>${ms.map(m=>`<div class="item"><div><b>${n[m.tipo]}</b> · ${soles(m.monto)}<div class="mut">${esc(fechaTxt(m.fecha))}, ${esc(m.hora)} · ${esc(m.lugar||'sin lugar')}</div></div><button class="bad" data-a="delmov" data-v="${m.id}">${ui.del==='m'+m.id?'¿Seguro?':'Borrar'}</button></div>`).join('')||'<p class="mut">Sin registros.</p>'}</div>
  ${w.id===1||ms.length?'':'<button class="w bad" data-a="delw">Quitar de la lista</button>'}`;
@@ -330,7 +336,15 @@ function accionTrab(a,v){
   if(!w)db.trab.push(w={id:Date.now(),nombre:n,sexo:tr.sexo});
   if(!vino(w.id))mover(w.id,'asis',tarifa(w.sexo));
  }
- if(a==='ficha')tr.sel=+v;
+ if(a!=='hoyotro')tr.err='';
+ if(a==='pagarhoy')tr.pagar=+v;
+ if(a==='hoycancel')tr.pagar=null;
+ if(a==='hoytodo'||a==='hoyotro'){
+  const m=vino(+v),falta=m.monto-pagadoDe(m),n=a==='hoytodo'?falta:num(val('om'));
+  if(!n||n>falta){tr.err=`Escribe un monto hasta ${soles(falta)}.`;const t=val('om');render();document.getElementById('om').value=t;return}
+  mover(+v,'pago',n,m.id);tr.pagar=null;
+ }
+ if(a==='ficha'){tr.sel=+v;tr.pagar=null}
  if(a==='volver')tr.sel=null;
  if(a==='adel'||a==='pago'){
   const m=num(val('am'));
@@ -413,7 +427,7 @@ async function recuperar(file){
   for(const z of ['santa','fuera'])if(!db.tar[z]&&c.tar?.[z])db.tar[z]=String(c.tar[z]);
   const ids=new Set(db.mov.map(m=>m.id)),ws=new Set(db.trab.map(w=>w.id));
   for(const w of c.trab||[])if(Number(w?.id)&&!ws.has(Number(w.id)))db.trab.push({id:Number(w.id),nombre:String(w.nombre||''),sexo:w.sexo==='h'?'h':'m'});
-  for(const m of c.mov||[])if(Number(m?.id)&&!ids.has(Number(m.id))&&['asis','adel','pago'].includes(m.tipo))db.mov.push({id:Number(m.id),w:Number(m.w),tipo:m.tipo,monto:num(m.monto)||0,fecha:String(m.fecha||''),hora:String(m.hora||''),lugar:String(m.lugar||'')});
+  for(const m of c.mov||[])if(Number(m?.id)&&!ids.has(Number(m.id))&&['asis','adel','pago'].includes(m.tipo))db.mov.push({...(Number(m.para)?{para:Number(m.para)}:{}),id:Number(m.id),w:Number(m.w),tipo:m.tipo,monto:num(m.monto)||0,fecha:String(m.fecha||''),hora:String(m.hora||''),lugar:String(m.lugar||'')});
   preparar();save();ui.msg=`Recuperado. Jornadas nuevas: ${n}. Actualizadas: ${m}.`;
  }catch(e){ui.msg='Ese archivo no es una copia de esta app.'}
  render();
@@ -448,7 +462,7 @@ document.addEventListener('click',async e=>{
  if(a==='suelta')return addSuelta(d);
  if(a==='gasto')return addGasto(d);
  if(a==='trab')return abrirTrab(+v);
- if(['sexo','vino','nuevo','ficha','volver','adel','pago','todo','delmov','delw'].includes(a))return accionTrab(a,v);
+ if(['pagarhoy','hoycancel','hoytodo','hoyotro','sexo','vino','nuevo','ficha','volver','adel','pago','todo','delmov','delw'].includes(a))return accionTrab(a,v);
  if(a==='inicio')ui.vista=null;
  if(a==='del'){if(ui.del===v){const[l,id]=v.split(':');d[l]=L(d,l).filter(x=>x.id!==+id);ui.del=null;save()}else ui.del=v;return render()}
  ui.del=null;
