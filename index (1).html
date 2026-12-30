@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#8f3d0a">
+<link rel="icon" href="icono-192.png">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pesaje de Camote</title>
+<meta name="claude:search" content="Aplicación para registrar el peso de sacos de camote en campo y lavado, con precios del día, transporte por tonelada y ganancia. Permite enviar el resumen del lavado por WhatsApp. Botones grandes, pensada para celular y tablet.">
+<style>
+:root{--bg:#f6f1ea;--card:#fff;--ink:#24170f;--mut:#4a3a2e;--line:#a8917c;--pri:#8f3d0a;--on:#fff;--bad:#a4161a;--ok:#1d6b38}
+@media(prefers-color-scheme:dark){:root{--bg:#17110d;--card:#231a14;--ink:#f7efe7;--mut:#c0ac9c;--line:#46372b;--pri:#f08a45;--on:#1b0d03;--bad:#ff8a8a;--ok:#7fdb9c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:20px/1.4 system-ui,sans-serif}
+main,header{max-width:960px;margin:0 auto;padding:12px 14px}
+h1{font-size:23px;margin:0}h2{font-size:19px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+button,.btn{font:inherit;font-weight:700;min-height:54px;padding:10px 14px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;text-align:center}
+.p{background:var(--pri);border-color:var(--pri);color:var(--on)}
+.w{width:100%;display:block;margin-top:8px}
+.row{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}
+.tabs{gap:4px}.tabs button{padding:8px 0;font-size:13px;min-width:0}
+select{font:inherit;width:100%;min-height:52px;padding:8px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
+.cuatro{gap:4px}.cuatro button{font-size:15px;padding:6px 0;min-width:0}
+.item{display:flex;gap:8px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:8px 0}.item button{font-size:15px;min-height:44px}
+label{display:block;margin:10px 0 4px;font-weight:600}
+input{font:inherit;width:100%;min-height:52px;padding:8px 12px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
+.visor{font-size:52px;text-align:center;font-weight:800;min-height:88px;border:3px solid var(--ink);border-radius:12px;padding:6px;margin-bottom:8px}
+.visor .mut{font-size:inherit;opacity:.5}
+.teclas{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.teclas button{font-size:30px;min-height:64px}
+@media(min-width:760px){.dos{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}}
+img.hoja{width:100%;border:1px solid var(--line);border-radius:10px;margin-top:8px}
+.chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.chips button{font-size:17px;padding:6px}
+.chips small{display:block;color:var(--mut);font-weight:400;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:16px}
+td,th{padding:7px 2px;border-bottom:1px solid var(--line);text-align:right}
+td:first-child,th:first-child{text-align:left}
+.mut{color:var(--mut);font-size:15px}.big{font-size:30px;font-weight:800}
+.bad{color:var(--bad)}.ok{color:var(--ok)}
+pre{white-space:pre-wrap;font:inherit;background:var(--bg);padding:10px;border-radius:10px}
+a.btn{text-decoration:none;display:block}
+</style>
+</head>
+<body>
+<header><h1>🍠 Pesaje de Camote</h1><div class="mut">Versión 9</div></header>
+<main id="app"></main>
+<script>
+const KEY='camote-v1';
+let db={dias:[],tar:{santa:'',fuera:''}},guarda=true,dl=null;
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.dias)db=s}catch(e){guarda=false}
+const save=()=>{const x=db.dias.find(d=>d.id===ui.id);if(x&&JSON.stringify(x)!==ui.antes){if(ui.antes)x.mod=Date.now();ui.antes=JSON.stringify(x)}try{localStorage.setItem(KEY,JSON.stringify(db));guarda=true}catch(e){guarda=false}};
+const YUNTA={id:1,nombre:'Yunta',sexo:'y'};
+const tarifa=x=>db.tarifas[x];
+function preparar(){
+ db.dias.forEach(completar);
+ db.trab=db.trab||[];db.mov=db.mov||[];db.tarifas=db.tarifas||{m:75,h:100,y:150};
+ let sig=Date.now();
+ for(const d of db.dias){
+  for(const j of d.jornales||[]){
+   let w=db.trab.find(w=>w.nombre.toLowerCase()===j.nombre.toLowerCase());
+   if(!w)db.trab.push(w={id:sig++,nombre:j.nombre,sexo:j.jornal<=75?'m':'h'});
+   const base={w:w.id,fecha:d.fecha,hora:d.hora,lugar:d.lugar};
+   db.mov.push({...base,id:sig++,tipo:'asis',monto:j.jornal});
+   if(j.adelanto)db.mov.push({...base,id:sig++,tipo:'adel',monto:j.adelanto});
+   if(j.pagado&&j.jornal>j.adelanto)db.mov.push({...base,id:sig++,tipo:'pago',monto:j.jornal-j.adelanto});
+  }
+  delete d.jornales;
+ }
+}
+let ui={id:null,tab:'datos',tipo:'p',edit:null,borrar:false,msg:''};
+const CORTO={p:'Primera',t:'Tercera',ch:'Chancho',co:'Coco'},BASE=['p','t','ch','co'];
+const VARS=[{pre:'',nom:'Chiclayano'},{pre:'a',nom:'Amarillo'}],T=VARS.flatMap(v=>BASE.map(k=>v.pre+k));
+const esCh=k=>/(ch|co)$/.test(k),base=k=>k.replace(/^a/,''),vari=k=>VARS[k.startsWith('a')?1:0];
+const NOM=Object.fromEntries(T.map(k=>[k,CORTO[base(k)]+' '+vari(k).nom.toLowerCase()]));
+const keysDe=v=>BASE.map(k=>v.pre+k);
+const nLav=(d,k)=>esCh(k)?d.lav[k]:d.lav[k].length;
+const kgLav=(d,ks=T)=>sum(ks.filter(k=>!esCh(k)).map(k=>sum(d.lav[k])));
+const scLav=(d,ks=T)=>sum(ks.map(k=>nLav(d,k)));
+const completar=d=>{for(const k of T){d.campo[k]=d.campo[k]||[];d.lav[k]=d.lav[k]||(esCh(k)?0:[])}return d};
+const visibles=(d,ks)=>ks.filter(k=>base(k)!=='co'||d.campo[k].length||nLav(d,k));
+const conDatos=d=>{const a=VARS.filter(v=>keysDe(v).some(k=>d.campo[k].length||nLav(d,k)));return a.length?a:VARS};
+preparar();
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const num=v=>{const n=parseFloat(String(v??'').replace(',','.'));return isFinite(n)&&n>=0?n:null};
+const sum=a=>a.reduce((x,y)=>x+y,0);
+const f=(n,d=1)=>n.toLocaleString('es-PE',{maximumFractionDigits:d});
+const sacos=n=>n+(n===1?" saco":" sacos");
+const soles=n=>(n<0?'− ':'')+'S/ '+Math.abs(n).toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2});
+const dia=()=>db.dias.find(d=>d.id===ui.id);
+const pad=n=>String(n).padStart(2,'0');
+const ahora=()=>{const d=new Date();return{fecha:`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`,hora:`${pad(d.getHours())}:${pad(d.getMinutes())}`}};
+const fechaTxt=s=>{const d=new Date(s+'T12:00');return isNaN(d)?s:d.toLocaleDateString('es-PE',{weekday:'long',day:'numeric',month:'long',year:'numeric'})};
+
+function nueva(){
+ const d={id:Date.now(),lugar:'',zona:'santa',...ahora(),lf:'',lh:'',tar:{...db.tar},pr:{},campo:{},lav:{}};completar(d);
+ db.dias.unshift(d);save();ui={id:d.id,tab:'datos',tipo:'p',edit:null,buf:'',msg:''};ui.antes=JSON.stringify(d);render();
+}
+
+const L=(d,k)=>Array.isArray(d[k])?d[k]:[];
+function suelto(d,k){const a=L(d,'sueltos').filter(x=>x.tipo===k);return{n:sum(a.map(x=>x.sacos)),kg:sum(a.map(x=>x.kg||0))}}
+const igual=(a,b)=>String(a).trim().toLowerCase()===String(b).trim().toLowerCase();
+function jornadaDe(m){const a=db.dias.filter(d=>d.fecha===m.fecha);return a.find(d=>igual(d.lugar,m.lugar))||a[0]}
+const asisDe=d=>db.mov.filter(m=>m.tipo==='asis'&&jornadaDe(m)===d);
+const saldo=id=>sum(db.mov.filter(m=>m.w===id).map(m=>m.tipo==='asis'?m.monto:-m.monto));
+// Reparte lo entregado a cada trabajador (adelantos y pagos) entre sus días, del más antiguo al más nuevo
+function pagadoDe(m){
+ let bolsa=sum(db.mov.filter(x=>x.w===m.w&&x.tipo!=='asis').map(x=>x.monto));
+ for(const x of db.mov.filter(x=>x.w===m.w&&x.tipo==='asis').sort((a,b)=>(a.fecha+a.hora).localeCompare(b.fecha+b.hora))){
+  const p=Math.min(bolsa,x.monto);if(x===m)return p;bolsa-=p;
+ }
+ return 0;
+}
+function calc(d){
+ const r={falta:[],compra:0,venta:0,filas:{}};
+ for(const k of T){
+  const kc=sum(d.campo[k]),nc=d.campo[k].length;
+  const nl=nLav(d,k),kl=esCh(k)?null:sum(d.lav[k]);
+  const pc=num(d.pr['c'+k]),pv=num(d.pr['v'+k]),sv=suelto(d,k),total=esCh(k)?nl:kl;
+  if(sv.n>nl||(!esCh(k)&&sv.kg>kl+0.001))r.falta.push('revisar sacos sueltos de '+NOM[k]);
+  const q=Math.max(0,total-(esCh(k)?sv.n:sv.kg));
+  if(kc){pc===null?r.falta.push('compra de '+NOM[k]):r.compra+=kc*pc}
+  if(q){pv===null?r.falta.push('venta de '+NOM[k]):r.venta+=q*pv}
+  r.filas[k]={nc,kc,nl,kl};
+ }
+ r.kg=sum(T.map(k=>r.filas[k].kc));
+ const t=num(d.tar[d.zona]);
+ if(r.kg&&t===null)r.falta.push('tarifa de transporte');
+ r.trans=r.kg/1000*(t||0);
+ r.sueltos=sum(L(d,'sueltos').map(x=>x.monto));
+ r.gastos=sum(L(d,'gastos').map(x=>x.monto));
+ r.jornales=sum(asisDe(d).map(x=>x.monto));
+ r.neto=r.venta+r.sueltos-r.compra-r.trans-r.gastos-r.jornales;
+ return r;
+}
+
+const linea=(d,k)=>sacos(nLav(d,k))+(esCh(k)?' (sin pesar)':', '+f(sum(d.lav[k]))+' kg');
+function mensaje(d){
+ const partes=conDatos(d).map(v=>`*${v.nom.toUpperCase()}*
+${visibles(d,keysDe(v)).map(k=>CORTO[base(k)]+': '+linea(d,k)).join('\n')}
+Subtotal: ${sacos(scLav(d,keysDe(v)))}, ${f(kgLav(d,keysDe(v)))} kg`).join('\n\n');
+ return `*CAMOTE LAVADO*
+Fecha: ${fechaTxt(d.lf||d.fecha)}
+Hora: ${d.lh||d.hora}
+Lugar: ${d.lugar||'(sin lugar)'}
+
+${partes}
+
+Total pesado: ${f(kgLav(d))} kg
+Total sacos: ${scLav(d)}`;
+}
+
+const HORA='inputmode="numeric" maxlength="5" placeholder="14:30" autocomplete="off"';
+function horaBien(t){
+ const m=String(t).trim().match(/^(\d{1,2})[:.h ]?(\d{2})?$/);
+ if(!m||+m[1]>23||+(m[2]||0)>59)return null;
+ return pad(+m[1])+':'+pad(+(m[2]||0));
+}
+const inp=(id,label,val,type='text',extra='')=>`<label for="${id}">${label}</label><input id="${id}" data-k="${id}" type="${type}" value="${esc(val)}" ${extra}>`;
+const money=(id,label,val)=>inp(id,label,val,'text','inputmode="decimal" placeholder="S/"');
+
+const plano=t=>String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+let busca={texto:'',fecha:''};
+function lista(){
+ if(!db.dias.length)return '<p class="mut">Todavía no hay jornadas.</p>';
+ const q=plano(busca.texto.trim());
+ const ds=db.dias.filter(d=>(!q||plano(d.lugar+' '+fechaTxt(d.fecha)).includes(q))&&(!busca.fecha||d.fecha===busca.fecha)).sort((a,b)=>(b.fecha+b.hora).localeCompare(a.fecha+a.hora));
+ if(!ds.length)return '<p class="mut">No hay jornadas con esa búsqueda.</p>';
+ let tc=0,tv=0,tk=0,incompletas=0;
+ const filas=ds.map(d=>{
+  const r=calc(d),hc=r.kg>0,hv=scLav(d)>0;
+  const pc=!hc||r.falta.some(x=>x.startsWith('compra')),pv=!hv||r.falta.some(x=>x.startsWith('venta'));
+  tk+=r.kg;if(!pc)tc+=r.compra;if(!pv)tv+=r.venta+r.sueltos;if(pc||pv)incompletas++;
+  return `<button class="w" data-a="abrir" data-v="${d.id}">${esc(d.lugar||'Sin lugar')}<div class="mut">${esc(fechaTxt(d.fecha))} · ${f(r.kg/1000,3)} t</div><div>Compra: ${pc?'pendiente':soles(r.compra)}<br>Venta: ${pv?'pendiente':soles(r.venta+r.sueltos)}</div></button>`;
+ }).join('');
+ return `<div class="card"><h2>${ds.length===1?'1 jornada':ds.length+' jornadas'} · ${f(tk/1000,3)} t</h2><table><tr><td>Total compra</td><td>${soles(tc)}</td></tr><tr><td>Total venta</td><td>${soles(tv)}</td></tr></table>${incompletas?'<p class="mut">Los montos pendientes no están sumados.</p>':''}</div>${filas}`;
+}
+function home(){
+ return `${guarda?'':'<p class="card bad">Este navegador no está guardando los datos. Si cierras la página se perderán.</p>'}
+ <div class="row"><button class="p" data-a="nueva">＋ Nueva jornada</button><button class="${busca.abierto?'p':''}" data-a="buscar" aria-expanded="${!!busca.abierto}">🔍 Buscar</button></div>
+ <button class="w" data-a="trab">👷 Trabajadores</button>
+ ${busca.abierto?`<div class="card" style="margin-top:12px">
+ <label for="q">Lugar o mes</label><input id="q" value="${esc(busca.texto)}" placeholder="Ej.: Santa, diciembre">
+ <label for="qf">Día</label><input id="qf" type="date" value="${esc(busca.fecha)}">
+ <button class="w" data-a="limpiar">Ver todo</button></div>`:''}
+ <h2 style="margin-top:16px">Jornadas</h2>
+ <div id="lista">${lista()}</div>
+ <details class="card" style="margin-top:14px"${ui.msg?' open':''}><summary>Copia de seguridad</summary>
+ ${dl&&(db.dias.length||db.mov.length)?'<button class="w" data-a="copia">Guardar copia</button>':''}
+ <label for="rest">Recuperar desde un archivo</label><input id="rest" type="file" accept=".json,application/json"><p class="ok" role="status">${esc(ui.msg)}</p></details>`;
+}
+
+function datos(d){
+ return `<div class="card">${inp('lugar','Lugar',d.lugar)}
+ <div class="row"><div>${inp('fecha','Fecha',d.fecha,'date')}</div><div>${inp('hora','Hora',d.hora,'text',HORA)}</div></div>
+ <label>¿Dónde es la cosecha?</label><div class="row">
+ ${['santa','fuera'].map(z=>`<button class="${d.zona===z?'p':''}" data-a="zona" data-v="${z}">${z==='santa'?'En Santa':'Fuera de Santa'}</button>`).join('')}</div>
+ ${money('tar','Transporte del campo al lavadero: precio por tonelada',d.tar[d.zona])}</div>
+ <div class="card"><h2>Precios de hoy</h2><p class="mut">Puedes llenarlos después.</p>
+ ${VARS.map(v=>`<h2 style="margin-top:16px;color:var(--pri)">${v.nom}</h2><b>Compra al dueño (por kilo)</b>${BASE.map(k=>money('c'+v.pre+k,CORTO[k],d.pr['c'+v.pre+k])).join('')}
+ <p style="margin:14px 0 0"><b>Venta después de lavar</b></p>${BASE.map(k=>money('v'+v.pre+k,CORTO[k]+(esCh(k)?' (por saco)':' (por kilo)'),d.pr['v'+v.pre+k])).join('')}`).join('')}
+ <button class="w" data-a="cambiarv">⇄ Intercambiar Chiclayano y Amarillo</button><p class="mut">Úsalo si anotaste esta jornada en la variedad equivocada.</p></div>
+ <button class="p w" data-a="tab" data-v="campo">Ir a pesar en campo →</button>`;
+}
+
+function pesar(d,fase){
+ const F=fase==='campo'?d.campo:d.lav,k=ui.tipo,cuenta=fase==='lav'&&esCh(k),v=vari(k);
+ const n=x=>fase==='lav'?nLav(d,x):F[x].length;
+ let h=`<div class="row" style="margin-bottom:8px">${VARS.map(w=>`<button class="${w===v?'p':''}" data-a="tipo" data-v="${w.pre+base(k)}" aria-pressed="${w===v}">${w.nom}</button>`).join('')}</div><div class="row cuatro">${keysDe(v).map(x=>`<button class="${x===k?'p':''}" data-a="tipo" data-v="${x}">${CORTO[base(x)]}<br>${sacos(n(x))}</button>`).join('')}</div><div class="card" style="margin-top:10px">`;
+ if(cuenta)return h+`<h2>${NOM[k]} lavado: solo se cuenta</h2><div class="big" style="text-align:center;font-size:64px">${d.lav[k]}</div>
+  <button class="p w" style="min-height:90px;font-size:26px" data-a="mas">＋ 1 saco</button><button class="w" data-a="menos">− Quitar 1</button></div>`;
+ const a=F[k];
+ const ult=a.length?a[a.length-1]:null;
+ return h.replace('<div class="card" style="margin-top:10px">','<div class="dos" style="margin-top:10px"><div class="card">')+
+ `<div>Peso del saco de ${NOM[k]} (kg)${ui.edit===null?'':' · corrigiendo saco '+(ui.edit+1)}</div>
+  <div class="visor" aria-live="polite">${ui.buf||'<span class="mut">0</span>'}</div>
+  <div class="bad" role="alert">${esc(ui.msg)}</div>
+  <div class="teclas">${['1','2','3','4','5','6','7','8','9','.','0','⌫'].map(t=>`<button data-a="tecla" data-v="${t}">${t}</button>`).join('')}</div>
+  <button class="p w" style="min-height:70px" data-a="add">${ui.edit===null?'＋ Agregar saco':'Guardar corrección'}</button>
+  ${ui.edit===null?(ult===null?'':`<button class="w" data-a="deshacer">↶ Deshacer último (${f(ult,2)} kg)</button>`):'<div class="row" style="margin-top:8px"><button data-a="cancel">Cancelar</button><button class="bad" data-a="quitar">Borrar este saco</button></div>'}</div>
+  <div class="card"><h2>${sacos(a.length)} · ${f(sum(a))} kg</h2><p class="mut">Toca un saco para corregirlo.</p><div class="chips">
+  ${a.map((w,i)=>`<button class="${ui.edit===i?'p':''}" data-a="editar" data-v="${i}"><small>Saco ${i+1}</small>${f(w,2)}</button>`).reverse().join('')}</div></div></div>`;
+}
+
+function hoja(d){
+ const vs=conDatos(d),c=document.createElement('canvas');c.width=1080;
+ c.height=490+vs.reduce((n,v)=>n+190+visibles(d,keysDe(v)).length*80,0)+200;
+ const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,1080,c.height);
+ g.fillStyle='#8f3d0a';g.fillRect(0,0,1080,170);
+ const t=(x,y,px,col='#111',w=700)=>{g.fillStyle=col;g.font=`${w} ${px}px system-ui,sans-serif`;g.fillText(x,60,y,960)};
+ t('CAMOTE LAVADO',112,76,'#fff',800);
+ t(fechaTxt(d.lf||d.fecha),250,46);t('Hora: '+(d.lh||d.hora),320,46);t('Lugar: '+(d.lugar||'(sin lugar)'),390,46);
+ let y=490;
+ for(const v of vs){
+  t(v.nom.toUpperCase(),y,64,'#8f3d0a',800);y+=90;
+  for(const k of visibles(d,keysDe(v))){t(CORTO[base(k)]+': '+linea(d,k),y,54);y+=80}
+  t('Subtotal: '+sacos(scLav(d,keysDe(v)))+', '+f(kgLav(d,keysDe(v)))+' kg',y,50,'#555');y+=100;
+ }
+ g.fillStyle='#111';g.fillRect(60,y-30,960,5);
+ t('Total pesado: '+f(kgLav(d))+' kg',y+50,60,'#111',800);
+ t('Total sacos: '+scLav(d),y+130,60,'#111',800);
+ return c;
+}
+
+const campo=(id,label,extra='')=>`<label for="${id}">${label}</label><input id="${id}" autocomplete="off" ${extra}>`;
+const dec='inputmode="decimal"';
+const borrarBtn=(l,id)=>`<button class="bad" data-a="del" data-v="${l}:${id}">${ui.del===l+':'+id?'¿Seguro?':'Borrar'}</button>`;
+
+function ventaSuelta(d){
+ return `<div class="card" style="margin-top:12px"><h2>Venta suelta (ya cobrada)</h2><p class="mut">Sacos que ya pesaste o contaste en el lavado. Se descuentan de la venta general.</p>
+ <label for="st">Variedad y tipo</label><select id="st">${T.map(k=>`<option value="${k}"${ui.tipo===k?' selected':''}>${NOM[k]}</option>`).join('')}</select>
+ ${campo('sn','Número de sacos','inputmode="numeric"')}${campo('sk','Kilos (no se usa en Chancho ni Coco)',dec+' placeholder="Vacío = peso promedio"')}${campo('sm','Monto total cobrado (S/)',dec)}${campo('sq','Quién compró')}
+ <div class="bad" role="alert">${esc(ui.err||'')}</div><button class="p w" data-a="suelta">＋ Registrar venta suelta</button>
+ ${L(d,'sueltos').map(x=>`<div class="item"><div><b>${sacos(x.sacos)} de ${NOM[x.tipo]}</b>${esCh(x.tipo)?'':' · '+f(x.kg)+' kg'}<div class="mut">${soles(x.monto)}${x.quien?' · '+esc(x.quien):''}</div></div>${borrarBtn('sueltos',x.id)}</div>`).join('')}</div>`;
+}
+
+function gastos(d){
+ const g=L(d,'gastos'),j=L(d,'jornales');
+ return `<div class="dos"><div class="card"><h2>Otros gastos · ${soles(sum(g.map(x=>x.monto)))}</h2>
+ <label for="gq">Qué se compró</label><select id="gq">${['Gaseosa o comida','Hilo para coser','Sacos para Primera','Sacos para Chancho','Otro'].map(o=>`<option>${o}</option>`).join('')}</select>
+ ${campo('gd','Detalle (opcional)')}${campo('gc','Cantidad (opcional)',dec)}${campo('gm','Monto total (S/)',dec)}${campo('gn','Quién compró')}
+ <div class="bad" role="alert">${esc(ui.err||'')}</div><button class="p w" data-a="gasto">＋ Agregar gasto</button>
+ ${g.map(x=>`<div class="item"><div><b>${esc(x.que)}</b> · ${soles(x.monto)}<div class="mut">${[x.cant?'Cant. '+f(x.cant,2):'',x.detalle,x.quien].filter(Boolean).map(esc).join(' · ')}</div>
+ ${x.quien?`<button data-a="devuelto" data-v="${x.id}">${x.devuelto?'✓ Ya se le devolvió':'Falta devolverle'}</button>`:''}</div>${borrarBtn('gastos',x.id)}</div>`).join('')}</div>
+ <div class="card"><h2>Jornales y yunta · ${soles(sum(asisDe(d).map(x=>x.monto)))}</h2>
+ <p class="mut">Se toman de la asistencia marcada en la fecha de esta jornada.</p>
+ ${asisDe(d).map(m=>`<div class="item"><div>${esc(quien(m.w).nombre)}<div class="mut">${m.monto-pagadoDe(m)>0?'Falta '+soles(m.monto-pagadoDe(m)):'✓ Pagado'}</div></div><b>${soles(m.monto)}</b></div>`).join('')}
+ <button class="p w" data-a="trab" data-v="${d.id}">Marcar asistencia</button></div></div>`;
+}
+
+const quien=id=>id===1?YUNTA:db.trab.find(w=>w.id===id)||{nombre:'(borrado)'};
+let tr={fecha:'',lugar:'',sel:null,msg:'',sexo:'m'};
+function abrirTrab(id){
+ const hoy=ahora().fecha,d=db.dias.find(x=>x.id===id)||db.dias.find(x=>x.fecha===hoy);
+ tr={fecha:d?d.fecha:hoy,lugar:d?d.lugar:(db.mov.length?db.mov[db.mov.length-1].lugar:''),sel:null,msg:'',sexo:'m'};
+ ui.vista='trab';ui.id=null;render();scrollTo(0,0);
+}
+const mover=(w,tipo,monto)=>db.mov.push({id:Date.now()+Math.floor(Math.random()*1000),w,tipo,monto,fecha:tr.fecha,hora:ahora().hora,lugar:tr.lugar.trim()});
+const vino=id=>db.mov.find(m=>m.w===id&&m.tipo==='asis'&&m.fecha===tr.fecha);
+const diasDe=id=>db.mov.filter(m=>m.w===id&&m.tipo==='asis').length;
+
+function fila(w){
+ const v=vino(w.id),q=saldo(w.id);
+ return `<div class="item"><button data-a="ficha" data-v="${w.id}" style="flex:1;text-align:left">${esc(w.nombre)}<div class="mut">${diasDe(w.id)} día(s) · ${q<0?'te debe '+soles(-q):q===0&&diasDe(w.id)?'✓ pagado':'por pagar '+soles(q)}</div></button>
+ <button class="${v?'p':''}" data-a="vino" data-v="${w.id}" aria-pressed="${!!v}">${v?'✓ Vino':'Marcar'}</button></div>`;
+}
+function ficha(w){
+ const q=saldo(w.id),ms=db.mov.filter(m=>m.w===w.id).sort((a,b)=>(b.fecha+b.hora).localeCompare(a.fecha+a.hora));
+ const n={asis:'Ganó por el día',adel:'Le entregaste (adelanto)',pago:'Le entregaste (pago)'};
+ return `<button data-a="volver">← Trabajadores</button>
+ <div class="card" style="margin-top:10px"><h2>${esc(w.nombre)}</h2><p>${diasDe(w.id)} día(s) trabajados<br>${q<0?'Te debe':'Saldo por pagar'}<br><span class="big">${soles(Math.abs(q))}</span></p>
+ <p class="mut">Se registra con fecha ${esc(tr.fecha)}, la hora actual y el lugar: ${esc(tr.lugar||'(sin lugar)')}.</p>
+ ${campo('am','Monto (S/)',dec)}<div class="bad" role="alert">${esc(tr.msg)}</div>
+ <div class="row" style="margin-top:8px"><button data-a="adel">Dar adelanto</button><button class="p" data-a="pago">Registrar pago</button></div>
+ ${q>0?`<button class="w" data-a="todo">Pagar todo: ${soles(q)}</button>`:''}</div>
+ <div class="card"><h2>Historial</h2>${ms.map(m=>`<div class="item"><div><b>${n[m.tipo]}</b> · ${soles(m.monto)}<div class="mut">${esc(fechaTxt(m.fecha))}, ${esc(m.hora)} · ${esc(m.lugar||'sin lugar')}</div></div><button class="bad" data-a="delmov" data-v="${m.id}">${ui.del==='m'+m.id?'¿Seguro?':'Borrar'}</button></div>`).join('')||'<p class="mut">Sin registros.</p>'}</div>
+ ${w.id===1||ms.length?'':'<button class="w bad" data-a="delw">Quitar de la lista</button>'}`;
+}
+function trabajadores(){
+ if(tr.sel!==null)return ficha(quien(tr.sel));
+ const hoy=db.mov.filter(m=>m.tipo==='asis'&&m.fecha===tr.fecha),total=sum([YUNTA,...db.trab].map(w=>Math.max(0,saldo(w.id))));
+ return `<button data-a="inicio">← Inicio</button>
+ <div class="card" style="margin-top:10px"><h2>Asistencia</h2>
+ <label for="tf">Fecha</label><input id="tf" type="date" value="${esc(tr.fecha)}">
+ <label for="tl">Lugar</label><input id="tl" value="${esc(tr.lugar)}" autocomplete="off">
+ <p>Ese día: <b>${hoy.length}</b> marcados · ${soles(sum(hoy.map(m=>m.monto)))}</p>
+ ${[...db.trab].sort((a,b)=>a.nombre.localeCompare(b.nombre)).map(fila).join('')}${fila(YUNTA)}
+ <p class="mut">Total por pagar: ${soles(total)}</p></div>
+ <div class="card"><h2>Nuevo trabajador</h2>${campo('nn','Nombre')}
+ <label>Es</label><div class="row">${['m','h'].map(x=>`<button class="${tr.sexo===x?'p':''}" data-a="sexo" data-v="${x}">${x==='m'?'Mujer':'Hombre'} S/ ${f(tarifa(x),2)}</button>`).join('')}</div>
+ <div class="bad" role="alert">${esc(tr.msg)}</div><button class="p w" data-a="nuevo">＋ Agregar y marcar que vino</button></div>
+ <details class="card"><summary>Cambiar tarifas</summary>${[['m','Mujer'],['h','Hombre'],['y','Yunta']].map(([k,n])=>`<label for="r${k}">${n} (S/ por día)</label><input id="r${k}" data-r="${k}" inputmode="decimal" value="${tarifa(k)}">`).join('')}<p class="mut">No cambia los días ya marcados.</p></details>`;
+}
+function accionTrab(a,v){
+ if(a!=='delmov')ui.del=null;
+ tr.msg='';
+ if(a==='sexo'){tr.sexo=v;const n=val('nn');render();document.getElementById('nn').value=n;return}
+ if(a==='vino'){
+  const id=+v,m=vino(id);
+  if(!m)mover(id,'asis',tarifa(quien(id).sexo));
+  else if(ui.del==='v'+id){db.mov=db.mov.filter(x=>x!==m)}
+  else{ui.del='v'+id;save();render();const b=document.querySelector(`[data-a=vino][data-v="${id}"]`);b.textContent='¿Quitar?';ui.del='v'+id;return}
+ }
+ if(a==='nuevo'){
+  const n=val('nn');
+  if(!n){tr.msg='Escribe el nombre.';return render()}
+  let w=db.trab.find(w=>igual(w.nombre,n));
+  if(!w)db.trab.push(w={id:Date.now(),nombre:n,sexo:tr.sexo});
+  if(!vino(w.id))mover(w.id,'asis',tarifa(w.sexo));
+ }
+ if(a==='ficha')tr.sel=+v;
+ if(a==='volver')tr.sel=null;
+ if(a==='adel'||a==='pago'){
+  const m=num(val('am'));
+  if(!m){tr.msg='Escribe el monto.';return render()}
+  mover(tr.sel,a,m);
+ }
+ if(a==='todo'){const q=saldo(tr.sel);if(q>0)mover(tr.sel,'pago',q)}
+ if(a==='delmov'){if(ui.del==='m'+v){db.mov=db.mov.filter(x=>x.id!==+v);ui.del=null}else ui.del='m'+v}
+ if(a==='delw'){db.trab=db.trab.filter(w=>w.id!==tr.sel);tr.sel=null}
+ save();render();
+ if(a==='ficha'||a==='volver')scrollTo(0,0);
+}
+
+const val=id=>document.getElementById(id).value.trim();
+function addSuelta(d){
+ const k=val('st'),n=num(val('sn')),m=num(val('sm'));
+ const nl=nLav(d,k),ya=suelto(d,k),libres=nl-ya.n;
+ let kg=0,e='';
+ if(!n||!Number.isInteger(n))e='Escribe cuántos sacos.';
+ else if(n>libres)e=`Solo quedan ${sacos(Math.max(0,libres))} de ${NOM[k]} en el lavado.`;
+ else if(m===null)e='Escribe el monto cobrado.';
+ else if(!esCh(k)){
+  const tot=sum(d.lav[k]);kg=num(val('sk'))||Math.round(tot/nl*n*10)/10;
+  if(kg>tot-ya.kg+0.05)e=`Solo quedan ${f(tot-ya.kg)} kg de ${NOM[k]}.`;
+  kg=Math.min(kg,tot-ya.kg);
+ }
+ if(e){const t=document.querySelector('#app [data-a=suelta]').previousElementSibling;t.textContent=e;return}
+ (d.sueltos=L(d,'sueltos')).push({id:Date.now(),tipo:k,sacos:n,kg,monto:m,quien:val('sq')});ui.err='';save();render();
+}
+function addGasto(d){
+ const m=num(val('gm'));
+ if(!m){document.querySelector('[data-a=gasto]').previousElementSibling.textContent='Escribe el monto.';return}
+ (d.gastos=L(d,'gastos')).push({id:Date.now(),que:val('gq'),detalle:val('gd'),cant:num(val('gc'))||0,monto:m,quien:val('gn'),devuelto:false});save();render();
+}
+function resumen(d){
+ const r=calc(d),m=mensaje(d),hayL=scLav(d)>0;
+ return `<div class="card"><h2>Toneladas y sacos</h2><table><tr><th>Tipo</th><th>Campo</th><th>Lavado</th></tr>
+ ${conDatos(d).map(v=>{const ks=keysDe(v);return `<tr><th style="color:var(--pri)">${v.nom}</th><th></th><th></th></tr>`+visibles(d,ks).map(k=>{const x=r.filas[k];return `<tr><td>${CORTO[base(k)]}</td><td>${sacos(x.nc)}<br>${f(x.kc)} kg</td><td>${sacos(x.nl)}<br>${x.kl===null?'sin pesar':f(x.kl)+' kg'}</td></tr>`}).join('')+`<tr><td><b>Subtotal</b></td><td><b>${sacos(sum(ks.map(k=>r.filas[k].nc)))}<br>${f(sum(ks.map(k=>r.filas[k].kc)))} kg</b></td><td><b>${sacos(scLav(d,ks))}<br>${f(kgLav(d,ks))} kg</b></td></tr>`}).join('')}
+ <tr><th>Total</th><th>${sacos(sum(T.map(k=>r.filas[k].nc)))}<br>${f(r.kg/1000,3)} t</th><th>${sacos(scLav(d))}<br>${f(kgLav(d)/1000,3)} t</th></tr></table></div>
+ <div class="card"><h2>Cuentas del día</h2><table>
+ <tr><td>Venta lavado</td><td>${soles(r.venta)}</td></tr><tr><td>Ventas sueltas (cobradas)</td><td>${soles(r.sueltos)}</td></tr><tr><td>Compra en campo</td><td>− ${soles(r.compra)}</td></tr><tr><td>Transporte</td><td>− ${soles(r.trans)}</td></tr><tr><td>Otros gastos</td><td>− ${soles(r.gastos)}</td></tr><tr><td>Jornales y yunta</td><td>− ${soles(r.jornales)}</td></tr></table>${r.jornales?(()=>{const p=sum(asisDe(d).map(pagadoDe));return `<p class="mut">De esos jornales ya entregaste ${soles(p)} y falta ${soles(r.jornales-p)}. Lo entregado no se resta otra vez.</p>`})():''}
+ ${r.falta.length?`<p class="bad">Falta o revisa: ${r.falta.join(', ')}.</p>`:!hayL?'<p class="mut">La ganancia aparece cuando registres el lavado.</p>':`<p>Queda<br><span class="big ${r.neto<0?'bad':'ok'}">${soles(r.neto)}</span></p>`}</div>
+ <div class="card"><h2>Enviar lavado (sin precios)</h2>
+ <div class="row"><div>${inp('lf','Fecha del lavado',d.lf||d.fecha,'date')}</div><div>${inp('lh','Hora',d.lh||d.hora,'text',HORA)}</div></div>
+ <pre id="msg">${esc(m)}</pre>
+ <a class="btn p w" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(m)}">Enviar por WhatsApp</a>
+ <button class="w" data-a="copiar">Copiar mensaje</button></div>
+ <div class="card"><h2>Imagen con letras grandes</h2>${dl?'<button class="p w" data-a="imagen">Guardar imagen</button><p class="mut">Luego adjúntala en WhatsApp.</p>':'<p class="mut">Mantén presionada la imagen para guardarla, o toma una captura.</p>'}<img class="hoja" alt="Resumen del lavado" src="${hoja(d).toDataURL('image/png')}"></div>
+ <button class="w bad" data-a="borrar">${ui.borrar?'Sí, borrar esta jornada':'Borrar jornada'}</button>${ui.borrar?'<button class="w" data-a="nob">No borrar</button>':''}`;
+}
+
+function render(){
+ const d=dia(),el=document.getElementById('app');
+ if(!d){el.innerHTML=ui.vista==='trab'?trabajadores():home();return}
+ el.innerHTML=`<button data-a="inicio">← Inicio</button>
+ <div class="row tabs" style="margin:10px 0">${[['datos','Datos'],['campo','Campo'],['lav','Lavado'],['gas','Gastos'],['res','Resumen']].map(([v,n])=>`<button class="${ui.tab===v?'p':''}" data-a="tab" data-v="${v}">${n}</button>`).join('')}</div>
+ ${ui.tab==='datos'?datos(d):ui.tab==='res'?resumen(d):ui.tab==='gas'?gastos(d):pesar(d,ui.tab)+(ui.tab==='lav'?ventaSuelta(d):'')}`;
+}
+
+function limpio(x){
+ const ns=a=>Array.isArray(a)?a.map(num).filter(v=>v):[],s=v=>String(v??'');
+ const id=Number(x?.id);if(!id||!x.campo||!x.lav)return null;
+ const o=v=>Object.fromEntries(Object.entries(v||{}).map(([k,n])=>[k,s(n)]));
+ const arr=(a,fn)=>Array.isArray(a)?a.filter(y=>y&&Number(y.id)).map(y=>({id:Number(y.id),...fn(y)})):[],n0=v=>num(v)||0;
+ return{id,mod:Number(x.mod)||0,
+  gastos:arr(x.gastos,y=>({que:s(y.que),detalle:s(y.detalle),cant:n0(y.cant),monto:n0(y.monto),quien:s(y.quien),devuelto:!!y.devuelto})),
+  sueltos:arr(x.sueltos,y=>({tipo:T.includes(y.tipo)?y.tipo:'p',sacos:n0(y.sacos),kg:n0(y.kg),monto:n0(y.monto),quien:s(y.quien)})),
+  jornales:arr(x.jornales,y=>({nombre:s(y.nombre),jornal:n0(y.jornal),adelanto:n0(y.adelanto),pagado:!!y.pagado})),lugar:s(x.lugar),zona:x.zona==='fuera'?'fuera':'santa',fecha:s(x.fecha),hora:s(x.hora),lf:s(x.lf),lh:s(x.lh),tar:o(x.tar),pr:o(x.pr),
+  campo:Object.fromEntries(T.map(k=>[k,ns(x.campo[k])])),lav:Object.fromEntries(T.map(k=>[k,esCh(k)?Math.floor(num(x.lav[k])||0):ns(x.lav[k])]))};
+}
+async function recuperar(file){
+ try{
+  const c=JSON.parse(await file.text());if(!Array.isArray(c.dias))throw 0;
+  let n=0,m=0;
+  for(const d of c.dias.map(limpio).filter(Boolean)){
+   const i=db.dias.findIndex(x=>x.id===d.id);
+   if(i<0){db.dias.push(d);n++}else if(d.mod>(db.dias[i].mod||0)){db.dias[i]=d;m++}
+  }
+  db.dias.sort((a,b)=>b.id-a.id);
+  for(const z of ['santa','fuera'])if(!db.tar[z]&&c.tar?.[z])db.tar[z]=String(c.tar[z]);
+  const ids=new Set(db.mov.map(m=>m.id)),ws=new Set(db.trab.map(w=>w.id));
+  for(const w of c.trab||[])if(Number(w?.id)&&!ws.has(Number(w.id)))db.trab.push({id:Number(w.id),nombre:String(w.nombre||''),sexo:w.sexo==='h'?'h':'m'});
+  for(const m of c.mov||[])if(Number(m?.id)&&!ids.has(Number(m.id))&&['asis','adel','pago'].includes(m.tipo))db.mov.push({id:Number(m.id),w:Number(m.w),tipo:m.tipo,monto:num(m.monto)||0,fecha:String(m.fecha||''),hora:String(m.hora||''),lugar:String(m.lugar||'')});
+  preparar();save();ui.msg=`Recuperado. Jornadas nuevas: ${n}. Actualizadas: ${m}.`;
+ }catch(e){ui.msg='Ese archivo no es una copia de esta app.'}
+ render();
+}
+
+function marcaLav(d){if(!d.lf){const a=ahora();d.lf=a.fecha;d.lh=a.hora}}
+
+function agregar(){
+ const d=dia(),v=num(ui.buf);
+ if(!v||v>200){ui.msg='Escribe un peso entre 0 y 200 kg.';return render()}
+ const F=ui.tab==='campo'?d.campo:d.lav,a=F[ui.tipo];
+ const raro=v<10||v>130;
+ if(raro&&ui.dudoso!==v){ui.dudoso=v;ui.msg=`¿Seguro que son ${f(v,2)} kg? Toca el botón otra vez para confirmar.`;return render()}
+ if(ui.edit===null){a.push(v);if(ui.tab==='lav')marcaLav(d)}else a[ui.edit]=v;
+ ui.edit=null;ui.msg='';ui.buf='';ui.dudoso=null;save();render();
+}
+function tecla(t){
+ let b=ui.buf||'';
+ if(t==='⌫')b=b.slice(0,-1);
+ else if(t==='.'){if(!b.includes('.'))b=(b||'0')+'.'}
+ else if(b.replace('.','').length<5)b=b==='0'?t:b+t;
+ ui.buf=b;ui.msg='';ui.dudoso=null;render();
+}
+
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('[data-a]');if(!b)return;
+ const a=b.dataset.a,v=b.dataset.v,d=dia();
+ if(a!=='borrar')ui.borrar=false;
+ if(a==='nueva')return nueva();
+ if(a==='add')return agregar();
+ if(a==='tecla')return tecla(v);
+ if(a==='suelta')return addSuelta(d);
+ if(a==='gasto')return addGasto(d);
+ if(a==='trab')return abrirTrab(+v);
+ if(['sexo','vino','nuevo','ficha','volver','adel','pago','todo','delmov','delw'].includes(a))return accionTrab(a,v);
+ if(a==='inicio')ui.vista=null;
+ if(a==='del'){if(ui.del===v){const[l,id]=v.split(':');d[l]=L(d,l).filter(x=>x.id!==+id);ui.del=null;save()}else ui.del=v;return render()}
+ ui.del=null;
+ if(a==='devuelto'){const x=L(d,'gastos').find(x=>x.id===+v);x.devuelto=!x.devuelto}
+
+ if(a==='limpiar'){busca={texto:'',fecha:'',abierto:true};return render()}
+ if(a==='buscar'){busca={texto:'',fecha:'',abierto:!busca.abierto};return render()}
+ if(a==='imagen'){try{const blob=await new Promise(r=>hoja(d).toBlob(r,'image/png'));await dl.save({filename:'lavado-'+(d.lf||d.fecha)+'.png',data:blob})}catch(x){}return}
+ if(['abrir','inicio','tab','tipo','editar','cancel','quitar','deshacer'].includes(a)){ui.buf='';ui.msg='';ui.dudoso=null}
+ if(a==='copiar'){try{await navigator.clipboard.writeText(mensaje(d));b.textContent='¡Copiado!'}catch(x){b.textContent='Mantén presionado el texto para copiar'}return}
+ if(a==='copia'){try{await dl.save({filename:'copia-camote.json',data:JSON.stringify(db)})}catch(x){}return}
+ if(a==='abrir'){ui={id:+v,tab:'datos',tipo:'p',edit:null,buf:'',msg:''};ui.antes=JSON.stringify(dia())}
+ if(a==='inicio')ui.id=null;
+ if(a==='tab'){ui.tab=v;ui.edit=null;ui.msg=''}
+ if(a==='tipo'){ui.tipo=v;ui.edit=null;ui.msg=''}
+ if(a==='zona'){d.zona=v}
+ if(a==='editar'){ui.edit=+v;ui.buf=String((ui.tab==='campo'?d.campo:d.lav)[ui.tipo][+v])}
+ if(a==='deshacer'){const q=(ui.tab==='campo'?d.campo:d.lav)[ui.tipo].pop();ui.msg=`Se quitó el saco de ${f(q,2)} kg.`}
+ if(a==='cancel')ui.edit=null;
+ if(a==='quitar'){(ui.tab==='campo'?d.campo:d.lav)[ui.tipo].splice(ui.edit,1);ui.edit=null}
+ if(a==='mas'){d.lav[ui.tipo]++;marcaLav(d)}
+ if(a==='menos')d.lav[ui.tipo]=Math.max(0,d.lav[ui.tipo]-1);
+ if(a==='cambiarv'){
+  const otro=k=>k.startsWith('a')?k.slice(1):'a'+k;
+  for(const o of [d.campo,d.lav]){const c={...o};for(const k of T)o[k]=c[otro(k)]}
+  const p={};for(const [k,val] of Object.entries(d.pr))p[k[0]+otro(k.slice(1))]=val;d.pr=p;
+  for(const x of L(d,'sueltos'))x.tipo=otro(x.tipo);
+ }
+ if(a==='borrar'){if(ui.borrar){db.dias=db.dias.filter(x=>x!==d);ui.id=null;ui.borrar=false}else ui.borrar=true}
+ save();render();
+ if(a==='tab'||a==='inicio'||a==='abrir')scrollTo(0,0);
+ if(a==='editar')document.querySelector('.visor').scrollIntoView({block:'center'})
+});
+document.addEventListener('input',e=>{
+ if(e.target.id==='tl'){tr.lugar=e.target.value;return}
+ if(e.target.dataset.r){const n=num(e.target.value);if(n!==null){db.tarifas[e.target.dataset.r]=n;save()}return}
+ if(e.target.id==='q'||e.target.id==='qf'){busca[e.target.id==='q'?'texto':'fecha']=e.target.value;document.getElementById('lista').innerHTML=lista();return}
+ const k=e.target.dataset.k,d=dia();if(!k||!d)return;
+ const v=e.target.value;
+ if(k==='tar'){d.tar[d.zona]=v;db.tar[d.zona]=v}
+ else if(/^[cv]a?(p|t|ch|co)$/.test(k))d.pr[k]=v;
+ else d[k]=v;
+ save();
+});
+document.addEventListener('change',e=>{
+ const hk=e.target.dataset.k;
+ if(hk==='hora'||hk==='lh'){const d=dia(),h=horaBien(e.target.value)||ahora().hora;e.target.value=d[hk]=h;save();if(hk==='lh')render();return}if(e.target.id==='tf'){tr.fecha=e.target.value||ahora().fecha;return render()}if(e.target.id==='rest'&&e.target.files[0])return recuperar(e.target.files[0]);if(e.target.dataset.k==='lf'||e.target.dataset.k==='lh')render()});
+document.addEventListener('keydown',e=>{if(!document.querySelector('.visor')||/^(INPUT|SELECT)$/.test(e.target.tagName)||e.ctrlKey||e.metaKey)return;
+ if(/^[0-9.]$/.test(e.key))tecla(e.key);else if(e.key===',')tecla('.');else if(e.key==='Backspace')tecla('⌫');else if(e.key==='Enter'&&e.target.tagName!=='BUTTON')agregar()});
+render();
+if(!window.claude){dl={save:async({filename,data})=>{const u=URL.createObjectURL(data instanceof Blob?data:new Blob([data])),l=document.createElement('a');l.href=u;l.download=filename;l.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}};render()}
+window.claude?.use?.('downloads').then(x=>{dl=x;if(x&&!ui.id)render()});
+</script>
+<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')</script>
+</body>
+</html>
